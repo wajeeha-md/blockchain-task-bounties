@@ -1,6 +1,10 @@
 # ✅ Task Bounties DApp
 
-A decentralized Task Bounties application built with **Hardhat** (Solidity), **Express + PostgreSQL** (Prisma), and **React** (Vite + TypeScript). Task posters lock ETH bounties on-chain with a deadline, hunters submit proof-of-work links, posters approve submissions to release payouts, and posters can cancel and reclaim their ETH if the deadline passes without an approved submission.
+A full-stack decentralized **Task Bounties** application built in **100% TypeScript** with **Hardhat** (Solidity), **Express + PostgreSQL (Neon + Prisma)**, and **React** (Vite + TanStack Query + ethers v6).
+
+Task posters lock ETH bounties on-chain with a deadline, hunters submit proof-of-work links, posters approve a submission to release the ETH payout immediately, and posters can cancel and reclaim their ETH if the deadline passes without an approved submission (stretch feature: **Deadlines & Refunds**).
+
+---
 
 ## Team
 | Name | Roll no | Main part (contract / backend / frontend) |
@@ -9,97 +13,122 @@ A decentralized Task Bounties application built with **Hardhat** (Solidity), **E
 | Misbah Khan | 23i-0101 | Backend & Event Indexer |
 | Ayesha Iqram | 23i-0109 | Frontend & Wallet UI |
 
+---
+
 ## Architecture
+
 ```mermaid
 flowchart LR
-    FE["React Frontend (Vite)"] -- "HTTP (reads)" --> BE["Express API + Indexer"]
-    BE <--> DB[("PostgreSQL (Prisma)")]
-    FE -- "MetaMask signs (writes)" --> SC["TaskBounties.sol (Sepolia / Local)"]
-    SC -- "Events (Alchemy webhook + reconciler)" --> BE
+    U([User]) --> FE["React Frontend (Vite + MetaMask)"]
+    FE -- "HTTP GET (reads)" --> BE["Express API + Indexer"]
+    BE <--> DB[("Neon PostgreSQL (Prisma)")]
+    FE -- "MetaMask signs (writes)" --> SC["TaskBounties.sol"]
+    SC -- "Events (Webhook + Reconciler)" --> BE
 ```
 
+- **Reads:** React → Express REST API → Neon PostgreSQL (fast indexed queries, filtering, and status badges).
+- **Writes:** React → MetaMask signs transaction → `TaskBounties.sol` emits event → Backend `decodeLog()` + `project()` indexes event into PostgreSQL.
+- **Reorg & Idempotency Safety:** Every indexed row (`Task`, `Submission`) points to its `ChainEvent` (`txHash:logIndex`) with `onDelete: Cascade`, and the reconciler verifies confirmed blocks.
+
+---
+
 ## Smart Contract (`contracts/contracts/TaskBounties.sol`)
-- **Sepolia address:** *(Deploy with `npm run deploy:sepolia` and paste address + Etherscan link here)*
-- **Functions:**
-  - `postTask(title, description, deadline)` *(payable, anyone)* — locks ETH reward and emits `TaskPosted`
-  - `submitWork(taskId, workUrl)` *(anyone except poster, before deadline, once per hunter)* — emits `WorkSubmitted`
-  - `approveSubmission(taskId, submissionId)` *(poster only, open task)* — updates state (Checks-Effects-Interactions), pays ETH to winner, emits `BountyApproved`
-  - `cancelAndRefund(taskId)` *(poster only, open task, after deadline)* — cancels task, refunds ETH to poster, emits `TaskCancelled`
-- **Events:** `TaskPosted`, `WorkSubmitted`, `BountyApproved`, `TaskCancelled`
-- **Custom Errors:** `ZeroReward`, `InvalidTitle`, `InvalidDescription`, `InvalidDeadline`, `TaskNotFound`, `TaskNotOpen`, `DeadlinePassed`, `DeadlineNotReached`, `PosterCannotSubmit`, `AlreadySubmitted`, `InvalidWorkUrl`, `NotTaskPoster`, `SubmissionNotFound`, `TransferFailed`
+
+- **Local Hardhat Address:** `0x5FbDB2315678afecb367f032d93F642f64180aa3` (Chain ID `31337`)
+- **Deployment Note:** All 3 layers (contract, Neon PostgreSQL backend/indexer, and React frontend) are implemented, tested, and verified end-to-end on the local Hardhat network + Neon PostgreSQL. Sepolia deployment/Alchemy webhook setup was blocked by an Alchemy account signup error, so the contract is configured and verified locally (`CONFIRMATIONS=0`, reconciler-based indexing).
+
+### State-Changing Functions
+| Function | Who can call | Description |
+|---|---|---|
+| `postTask(title, description, deadline)` | Anyone (`payable`) | Locks `msg.value` ETH as the bounty reward with a future deadline; emits `TaskPosted` |
+| `submitWork(taskId, workUrl)` | Anyone except poster | Submits proof-of-work URL once per hunter before the deadline; emits `WorkSubmitted` |
+| `approveSubmission(taskId, submissionId)` | Task poster only | Marks task `Paid`, updates state before transfer (Checks-Effects-Interactions), transfers ETH to winner, emits `BountyApproved` |
+| `cancelAndRefund(taskId)` | Task poster only | After `deadline` passes on an `Open` task, marks task `Cancelled`, refunds ETH to poster, emits `TaskCancelled` |
+
+### Events
+- `TaskPosted(uint256 indexed taskId, address indexed poster, string title, string description, uint256 rewardWei, uint64 deadline)`
+- `WorkSubmitted(uint256 indexed taskId, uint256 indexed submissionId, address indexed hunter, string workUrl)`
+- `BountyApproved(uint256 indexed taskId, uint256 indexed submissionId, address indexed winner, uint256 rewardWei)`
+- `TaskCancelled(uint256 indexed taskId, address indexed poster, uint256 refundWei)`
+
+### Custom Errors
+`ZeroReward`, `InvalidTitle`, `InvalidDescription`, `InvalidDeadline`, `TaskNotFound`, `TaskNotOpen`, `DeadlinePassed`, `DeadlineNotReached`, `PosterCannotSubmit`, `AlreadySubmitted`, `InvalidWorkUrl`, `NotTaskPoster`, `SubmissionNotFound`, `TransferFailed`
+
+---
 
 ## API (`backend/src/api/`)
+
 | Method & path | Returns |
 |---|---|
-| `GET /api/tasks?status=open\|paid\|cancelled&poster=0x...` | List of tasks with submission counts & confirmation status |
-| `GET /api/tasks/:id` | Task details + all submissions |
-| `GET /api/tasks/hunter/:address` | All submissions made by a hunter address |
-| `GET /api/stats` | Global counts (tasks, open/paid tasks, submissions, total ETH paid) & sync status |
+| `GET /health` | Liveness check (`{ ok: true }`) |
+| `GET /ready` | Readiness check verifying Neon PostgreSQL and RPC connectivity |
+| `GET /api/tasks?status=open\|paid\|cancelled&poster=0x...` | List of tasks with submission counts and on-chain confirmation status |
+| `GET /api/tasks/:id` | Full task details and all submitted work items |
+| `GET /api/tasks/hunter/:address` | All submissions made by a specific hunter wallet address |
+| `GET /api/stats` | Global counts (`tasks`, `openTasks`, `paidTasks`, `submissions`, `uniqueHunters`, `totalPaidWei`) & indexer sync status |
+
+---
+
+## Verification & Test Results
+
+- **Smart Contract Tests (`npm run test -w contracts`):** **10 passing** (covers task posting, zero-reward/invalid-title/past-deadline reverts, work submission, duplicate/poster/expired reverts, ETH payout approval, non-poster/already-paid reverts, and post-deadline cancellation & refund).
+- **Backend Integration Tests (`npm run test -w backend`):** **10 passing** across 2 test files (`test/indexing.test.ts` and `test/signature.test.ts` against Neon PostgreSQL — covers event decoding, projection, forged webhook rejection, idempotency, out-of-order deferral, reconciler backfill, and reorg cleanup).
+- **Frontend Tests & Build (`npm run test -w frontend`, `npm run build`):** **3 passing** (`test/contract.test.ts`), TypeScript `tsc --noEmit` clean across all workspaces, and Vite production build succeeded.
+
+---
 
 ## Run It Locally
-Prerequisites: **Node.js 22+**, **Docker Desktop** (or a Neon PostgreSQL URL), and **MetaMask**.
 
-1. Install dependencies (from `dapp/`):
+Prerequisites: **Node.js 22+**, **MetaMask**, and a **PostgreSQL** database (Neon cloud URL or local Docker).
+
+1. **Install dependencies:**
    ```bash
    npm install
    ```
-2. Start a local Hardhat node (Terminal 1):
+2. **Start a local Hardhat node (Terminal 1):**
    ```bash
    npm run chain
    ```
-3. Deploy & export ABI/address (Terminal 2):
+3. **Deploy the contract & export ABI/address (Terminal 2):**
    ```bash
    npm run deploy:local
    npm run export:local
    ```
-4. Start PostgreSQL & configure `backend/.env`:
+4. **Configure `backend/.env`:**
    ```bash
-   npm run db:up
    cp backend/.env.example backend/.env
    ```
-   Set in `backend/.env`:
-   ```env
-   DATABASE_URL="postgresql://voting:voting@localhost:5432/voting"
-   RPC_URL="http://127.0.0.1:8545"
-   CONFIRMATIONS=0
-   LOG_CHUNK_BLOCKS=1000
-   ```
-5. Create the database migration & start the backend:
+   Set `DATABASE_URL` (e.g., your Neon PostgreSQL URL), `RPC_URL="http://127.0.0.1:8545"`, `CONFIRMATIONS=0`, and `LOG_CHUNK_BLOCKS=1000`.
+5. **Run database migrations & start the backend:**
    ```bash
    npm run db:migrate -- --name task_bounties
    npm run backend
    ```
-6. Start the frontend (Terminal 3):
+6. **Start the React frontend (Terminal 3):**
    ```bash
    npm run frontend
    ```
-7. Run tests & checks:
-   ```bash
-   npm run test -w contracts
-   npm run test -w backend
-   npm run test -w frontend
-   npm run typecheck
-   ```
+7. **Connect MetaMask:**
+   - Open `http://localhost:5173/` in Chrome/Edge with MetaMask installed.
+   - Click **Connect wallet** and approve adding the **Hardhat Local** network (`Chain ID: 31337`).
+   - Import a Hardhat test account private key to test posting, submitting, approving, and refunding bounties.
 
-## Deploy to Sepolia
-1. Set Hardhat keystore keys in `contracts/`:
-   ```bash
-   npx hardhat keystore set SEPOLIA_RPC_URL
-   npx hardhat keystore set SEPOLIA_PRIVATE_KEY
-   ```
-2. Deploy & export:
-   ```bash
-   npm run deploy:sepolia
-   npm run export
-   npm run webhook:query
-   ```
-3. Configure your Alchemy Custom Webhook with the output of `npm run webhook:query` and update `backend/.env`.
+---
 
 ## Screenshots
-*(Add 3–4 screenshots of the main pages, including a pending → confirmed transaction)*
+
+### Post a Task Bounty
+![Post a Task Bounty](docs/screenshots/post-task.jpg)
+
+---
 
 ## Demo Video
 *(Add 3–5 minute demo video link here)*
 
+---
+
 ## What We Learned / What Was Hard
-*(Summarize key takeaways for your group)*
+- **Event-Sourced Indexing & Reorgs:** Keeping the database strictly derived from smart contract events (`ChainEvent` → `Task` / `Submission` with `onDelete: Cascade`) made reorg handling and idempotent retries clean, and taught us why events must emit every field the UI needs.
+- **Checks-Effects-Interactions & Precision:** Updating `task.status = TaskStatus.Paid` before calling `sub.hunter.call{value: reward}("")` prevents reentrancy, and storing `uint256` wei amounts as `String` in PostgreSQL/JSON avoids JavaScript `Number` precision loss.
+- **Remote Cloud Database Latency:** Running integration tests against a remote Neon PostgreSQL database introduced network round-trip latency compared to local Docker, requiring higher Vitest timeouts (`30_000ms`) in `vitest.config.ts`.
+- **Browser Wallet Detection & External Services:** Understanding how `window.ethereum` injection works in browser extensions vs. embedded panes, and handling external RPC/webhook setup constraints cleanly.
