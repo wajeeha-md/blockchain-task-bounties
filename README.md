@@ -5,7 +5,9 @@ A decentralized Task Bounties application built with **Hardhat** (Solidity), **E
 ## Team
 | Name | Roll no | Main part (contract / backend / frontend) |
 |---|---|---|
-| *(Add your name)* | *(Add roll no)* | *(Contract / Backend / Frontend)* |
+| Wajeeha Mahmood | 23i-0105 | Smart Contract & Integration |
+| Misbah Khan | 23i-0101 | Backend & Event Indexer |
+| Ayesha Iqram | 23i-0109 | Frontend & Wallet UI |
 
 ## Architecture
 ```mermaid
