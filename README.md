@@ -9,8 +9,8 @@ Task posters lock ETH bounties on-chain with a deadline, hunters submit proof-of
 ## Team
 | Name | Roll no | Main part (contract / backend / frontend) |
 |---|---|---|
-| Wajeeha Mahmood | 23i-0105 | Smart Contract & Integration & Frontend & Video Formation |
-| Misbah Khan | 23i-0101 | Backend & Event Indexer |
+| Wajeeha Mahmood | 23i-0105 | Smart Contract ,Integration ,Frontend ,Backend & Video Formation |
+| Misbah Khan | 23i-0101 | Event Indexer |
 | Ayesha Iqram | 23i-0109 | Wallet UI |
 
 ---
