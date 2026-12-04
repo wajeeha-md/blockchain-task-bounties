@@ -1,4 +1,4 @@
-# ✅ Task Bounties DApp
+# Task Bounties DApp
 
 A full-stack decentralized **Task Bounties** application built in **100% TypeScript** with **Hardhat** (Solidity), **Express + PostgreSQL (Neon + Prisma)**, and **React** (Vite + TanStack Query + ethers v6).
 
