@@ -128,6 +128,11 @@ flowchart LR
 
 ![Screenshot 7](docs/screenshots/Screenshot%202026-12-04%20125724.png)
 
+### Sepolia Deployment
+![Sepolia Deployment 1](docs/screenshots/Screenshot%202026-12-04%20145509.png)
+
+![Sepolia Deployment 2](docs/screenshots/Screenshot%202026-12-04%20145635.png)
+
 ---
 
 ## Demo Video
