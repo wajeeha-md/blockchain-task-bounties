@@ -136,8 +136,8 @@ flowchart LR
 ---
 
 ## Demo Video
-- [Watch Demo Video (`task_bounties_demo_video_final.mp4`)](docs/task_bounties_demo_video_final.mp4)
-- GitHub link: https://github.com/wajeeha-md/blockchain-task-bounties/blob/main/docs/task_bounties_demo_video_final.mp4
+- **Google Drive:** https://drive.google.com/file/d/1Jw4o8OVm4FjKF95QVFQsFEHWciwlVD6k/view?usp=sharing
+- **GitHub:** [Watch Demo Video (`task_bounties_demo_video_final.mp4`)](docs/task_bounties_demo_video_final.mp4)
 
 ---
 
