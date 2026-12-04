@@ -32,10 +32,41 @@ flowchart LR
 
 ---
 
-## Smart Contract (`contracts/contracts/TaskBounties.sol`)
+## Local Endpoints & Deployment Info
+- **Frontend (React + Vite):** `http://localhost:5173/`
+- **Backend API (Express):** `http://localhost:4000`
+  - Health: `http://localhost:4000/health`
+  - Readiness (DB + RPC): `http://localhost:4000/ready`
+  - Stats: `http://localhost:4000/api/stats`
+  - Tasks: `http://localhost:4000/api/tasks`
+- **Local Hardhat RPC:** `http://127.0.0.1:8545` (Chain ID `31337`)
+- **Contract Address (`TaskBounties`):** `0x5FbDB2315678afecb367f032d93F642f64180aa3`
+- **Database:** Neon Cloud PostgreSQL (via `@prisma/adapter-pg` and `PrismaClient`)
+- **Deployment Note:** All 3 layers (contract, Neon PostgreSQL backend/indexer, and React frontend) are implemented, seeded, tested, and verified end-to-end on the local Hardhat network + Neon PostgreSQL. Sepolia deployment/Alchemy webhook setup was blocked by an Alchemy account signup error, so the contract is configured and verified locally (`CONFIRMATIONS=0`, reconciler-based indexing).
 
-- **Local Hardhat Address:** `0x5FbDB2315678afecb367f032d93F642f64180aa3` (Chain ID `31337`)
-- **Deployment Note:** All 3 layers (contract, Neon PostgreSQL backend/indexer, and React frontend) are implemented, tested, and verified end-to-end on the local Hardhat network + Neon PostgreSQL. Sepolia deployment/Alchemy webhook setup was blocked by an Alchemy account signup error, so the contract is configured and verified locally (`CONFIRMATIONS=0`, reconciler-based indexing).
+---
+
+## What Was Built & Changed
+- **Smart Contract (`contracts/`):**
+  - `contracts/contracts/TaskBounties.sol` — core bounty escrow contract with `postTask`, `submitWork`, `approveSubmission`, and `cancelAndRefund`, custom errors, events, and Checks-Effects-Interactions ETH transfers.
+  - `contracts/test/TaskBounties.ts` — 10 Hardhat Mocha tests covering happy paths and revert cases.
+  - `contracts/ignition/modules/TaskBounties.ts` & `contracts/scripts/dapp.config.ts` — Ignition deployment and ABI export config.
+  - `contracts/scripts/seed-demo.ts` — seeds 3 sample tasks (`1 PAID`, `2 OPEN`) and 3 submissions for local testing and demoing.
+- **Backend & Indexer (`backend/`):**
+  - `backend/prisma/schema.prisma` & `backend/prisma/migrations/20261201112027_task_bounties/` — `Task` and `Submission` read-models projected from `ChainEvent` on Neon PostgreSQL.
+  - `backend/src/indexer/decode.ts` & `backend/src/indexer/ingest.ts` — decodes `TaskPosted`, `WorkSubmitted`, `BountyApproved`, and `TaskCancelled` with out-of-order deferral.
+  - `backend/src/api/tasks.ts`, `backend/src/api/system.ts`, `backend/src/app.ts` — REST endpoints for tasks, hunter submissions, and global stats.
+  - `backend/test/indexing.test.ts` & `backend/vitest.config.ts` — 10 integration tests (with `30_000ms` timeout for remote Neon PostgreSQL).
+- **Frontend (`frontend/`):**
+  - `frontend/src/pages/TasksPage.tsx` — filterable bounty board (`All`, `Open`, `Paid`, `Cancelled`).
+  - `frontend/src/pages/TaskDetailPage.tsx` — task details, `Submit Work` form, `Approve & Pay` action, and `Cancel & Refund ETH` action.
+  - `frontend/src/pages/PostTaskPage.tsx` — create and fund a new ETH bounty.
+  - `frontend/src/pages/MyBountiesPage.tsx` — view tasks you posted and work you submitted.
+  - `frontend/src/lib/contract.ts`, `frontend/src/lib/api.ts`, `frontend/src/lib/types.ts`, `frontend/src/hooks/queries.ts`, `frontend/src/components/Layout.tsx`, `frontend/test/contract.test.ts`.
+
+---
+
+## Smart Contract Details (`TaskBounties.sol`)
 
 ### State-Changing Functions
 | Function | Who can call | Description |
@@ -89,10 +120,11 @@ Prerequisites: **Node.js 22+**, **MetaMask**, and a **PostgreSQL** database (Neo
    ```bash
    npm run chain
    ```
-3. **Deploy the contract & export ABI/address (Terminal 2):**
+3. **Deploy, export ABI/address, and optionally seed demo data (Terminal 2):**
    ```bash
    npm run deploy:local
    npm run export:local
+   npx hardhat run scripts/seed-demo.ts --network localhost   # run inside contracts/
    ```
 4. **Configure `backend/.env`:**
    ```bash
