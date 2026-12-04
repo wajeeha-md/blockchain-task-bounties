@@ -1,0 +1,49 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_28-2e4c688ef92038ef50413605d0f424f9b1c9b489",
+  "solcVersion": "0.8.28",
+  "solcLongVersion": "0.8.28+commit.7893614a",
+  "compilerType": "solc",
+  "toolVersions": {
+    "hardhat": "3.22.0"
+  },
+  "userSourceNameMap": {
+    "contracts/TaskBounties.sol": "project/contracts/TaskBounties.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "cancun",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode.linkReferences",
+            "evm.bytecode.object",
+            "evm.bytecode.opcodes",
+            "evm.bytecode.sourceMap",
+            "evm.deployedBytecode.immutableReferences",
+            "evm.deployedBytecode.linkReferences",
+            "evm.deployedBytecode.object",
+            "evm.deployedBytecode.opcodes",
+            "evm.deployedBytecode.sourceMap",
+            "evm.methodIdentifiers"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/TaskBounties.sol": {
+        "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n\n/// @title TaskBounties\n/// @notice Post tasks with ETH rewards, submit work, approve payouts, or refund after deadline.\ncontract TaskBounties {\n    enum TaskStatus {\n        Open,\n        Paid,\n        Cancelled\n    }\n\n    struct Task {\n        address poster;\n        string title;\n        string description;\n        uint256 rewardWei;\n        uint64 deadline;\n        TaskStatus status;\n        address winner;\n    }\n\n    struct Submission {\n        uint256 taskId;\n        address hunter;\n        string workUrl;\n        bool approved;\n    }\n\n    uint256 public nextTaskId;\n    uint256 public nextSubmissionId;\n\n    mapping(uint256 => Task) public tasks;\n    mapping(uint256 => Submission) public submissions;\n    mapping(uint256 => mapping(address => bool)) public hasSubmitted;\n\n    event TaskPosted(\n        uint256 indexed taskId,\n        address indexed poster,\n        string title,\n        string description,\n        uint256 rewardWei,\n        uint64 deadline\n    );\n    event WorkSubmitted(\n        uint256 indexed taskId,\n        uint256 indexed submissionId,\n        address indexed hunter,\n        string workUrl\n    );\n    event BountyApproved(\n        uint256 indexed taskId,\n        uint256 indexed submissionId,\n        address indexed winner,\n        uint256 rewardWei\n    );\n    event TaskCancelled(\n        uint256 indexed taskId,\n        address indexed poster,\n        uint256 refundWei\n    );\n\n    error ZeroReward();\n    error InvalidTitle();\n    error InvalidDescription();\n    error InvalidDeadline();\n    error TaskNotFound();\n    error TaskNotOpen();\n    error DeadlinePassed();\n    error DeadlineNotReached();\n    error PosterCannotSubmit();\n    error AlreadySubmitted();\n    error InvalidWorkUrl();\n    error NotTaskPoster();\n    error SubmissionNotFound();\n    error TransferFailed();\n\n    /// @notice Post a new task funded with msg.value as the ETH bounty.\n    function postTask(\n        string calldata title,\n        string calldata description,\n        uint64 deadline\n    ) external payable returns (uint256 taskId) {\n        if (msg.value == 0) revert ZeroReward();\n        uint256 titleLen = bytes(title).length;\n        if (titleLen == 0 || titleLen > 120) revert InvalidTitle();\n        uint256 descLen = bytes(description).length;\n        if (descLen == 0 || descLen > 1000) revert InvalidDescription();\n        if (deadline <= block.timestamp) revert InvalidDeadline();\n\n        taskId = ++nextTaskId;\n        tasks[taskId] = Task({\n            poster: msg.sender,\n            title: title,\n            description: description,\n            rewardWei: msg.value,\n            deadline: deadline,\n            status: TaskStatus.Open,\n            winner: address(0)\n        });\n\n        emit TaskPosted(taskId, msg.sender, title, description, msg.value, deadline);\n    }\n\n    /// @notice Submit a link or proof of work for an open task before its deadline.\n    function submitWork(uint256 taskId, string calldata workUrl) external returns (uint256 submissionId) {\n        Task storage task = tasks[taskId];\n        if (task.poster == address(0)) revert TaskNotFound();\n        if (task.status != TaskStatus.Open) revert TaskNotOpen();\n        if (block.timestamp > task.deadline) revert DeadlinePassed();\n        if (msg.sender == task.poster) revert PosterCannotSubmit();\n        if (hasSubmitted[taskId][msg.sender]) revert AlreadySubmitted();\n\n        uint256 urlLen = bytes(workUrl).length;\n        if (urlLen == 0 || urlLen > 300) revert InvalidWorkUrl();\n\n        hasSubmitted[taskId][msg.sender] = true;\n        submissionId = ++nextSubmissionId;\n        submissions[submissionId] = Submission({\n            taskId: taskId,\n            hunter: msg.sender,\n            workUrl: workUrl,\n            approved: false\n        });\n\n        emit WorkSubmitted(taskId, submissionId, msg.sender, workUrl);\n    }\n\n    /// @notice Poster approves a submission and pays out the ETH bounty.\n    function approveSubmission(uint256 taskId, uint256 submissionId) external {\n        Task storage task = tasks[taskId];\n        if (task.poster == address(0)) revert TaskNotFound();\n        if (msg.sender != task.poster) revert NotTaskPoster();\n        if (task.status != TaskStatus.Open) revert TaskNotOpen();\n\n        Submission storage sub = submissions[submissionId];\n        if (sub.hunter == address(0) || sub.taskId != taskId) revert SubmissionNotFound();\n\n        // Effects before interaction (Checks-Effects-Interactions)\n        task.status = TaskStatus.Paid;\n        task.winner = sub.hunter;\n        sub.approved = true;\n        uint256 reward = task.rewardWei;\n\n        emit BountyApproved(taskId, submissionId, sub.hunter, reward);\n\n        (bool ok, ) = sub.hunter.call{value: reward}(\"\");\n        if (!ok) revert TransferFailed();\n    }\n\n    /// @notice Poster cancels an expired, unpaid task and reclaims the ETH bounty.\n    function cancelAndRefund(uint256 taskId) external {\n        Task storage task = tasks[taskId];\n        if (task.poster == address(0)) revert TaskNotFound();\n        if (msg.sender != task.poster) revert NotTaskPoster();\n        if (task.status != TaskStatus.Open) revert TaskNotOpen();\n        if (block.timestamp <= task.deadline) revert DeadlineNotReached();\n\n        // Effects before interaction (Checks-Effects-Interactions)\n        task.status = TaskStatus.Cancelled;\n        uint256 refund = task.rewardWei;\n\n        emit TaskCancelled(taskId, msg.sender, refund);\n\n        (bool ok, ) = msg.sender.call{value: refund}(\"\");\n        if (!ok) revert TransferFailed();\n    }\n}\n\n"
+      }
+    }
+  }
+}
